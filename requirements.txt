@@ -1,0 +1,12 @@
+pandas 
+numpy 
+matplotlib 
+seaborn
+missingno
+joblib
+scikit-learn
+matplotlib
+scipy
+imbalanced-learn
+CTGAN
+torch
