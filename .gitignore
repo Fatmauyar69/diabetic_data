@@ -16,3 +16,6 @@ venv/
 # Dataset files
 data/raw/*
 data/processed/*
+
+models/*.joblib
+*.parquet
