@@ -171,3 +171,114 @@ pip install category-encoders joblib
 ## Ekip Çalışması
 
 Proje üç kişilik bir ekip tarafından yürütülmektedir. Veri hazırlama, veri kalitesi ve sentetik veri üretimi çalışmaları; model geliştirme ve model karşılaştırma çalışmalarından ayrı olarak ele alınmıştır.
+
+##student2
+
+## 9. Model Geliştirme ve Hiperparametre Optimizasyonu
+
+Model geliştirme işlemleri `4_perceptron_gbdt.ipynb` notebook'unda gerçekleştirilmiştir.
+
+### 9.1. Kullanılan Modeller
+
+- **Perceptron:** Baseline doğrusal sınıflandırma modeli olarak kullanılmıştır. Basit `Perceptron` sınıfı bu veride kararsız çalıştığı için ağırlıkların ortalamasını alan ve L2 düzenlileştirme kullanan `SGDClassifier(loss="perceptron")` tercih edilmiştir. Farklı öğrenme oranları (`eta0`) karşılaştırılmış ve nihai model için `eta0=0.01` seçilmiştir. Perceptron olasılık üretmediği için `decision_function` çıktısına softmax uygulanmıştır; bu değerler kalibre edilmiş olasılık değildir, sadece sıralama amaçlıdır.
+- **XGBoost (GBDT):** Ağaç tabanlı sınıflandırma modeli olarak kullanılmıştır. Varsayılan ve Optuna ile optimize edilmiş modeller karşılaştırılmıştır.
+- **Dummy Classifier:** Modellerin performansını karşılaştırmak için baseline referansı olarak kullanılmıştır (sınıf oranlarına göre tahmin).
+
+İki model de `balanced` sınıf/örnek ağırlığıyla eğitilmiştir. Girdi, `X_train_sc` / `X_test_sc` (104 kolon, nominal kolonlar one-hot, sayısal kolonlar log1p + RobustScaler) dosyalarıdır.
+
+### 9.2. Deney Senaryoları
+
+Modeller üç farklı eğitim senaryosunda değerlendirilmiştir:
+
+| Senaryo | Eğitim Verisi | Eğitim satırı |
+|---|---|---:|
+| A | Gerçek eğitim verisi | 75.279 |
+| B | Gerçek + SMOTENC | 83.800 |
+| C | Gerçek + CTGAN | 83.800 |
+
+Tüm modeller aynı gerçek test kümesi (24.832 satır) üzerinde değerlendirilmiştir. Sentetik satırlar sadece `<30` sınıfı içindir (8.521 satır).
+
+### 9.3. Hiperparametre Optimizasyonu
+
+XGBoost hiperparametreleri Optuna kullanılarak optimize edilmiştir.
+
+- Optimizasyon denemesi: 60 (ilk deneme varsayılan benzeri ayarlar)
+- Cross-validation: Stratified 3-Fold
+- Optimizasyon hedefi: Ortalama Macro-F1
+- Optimizasyon verisi: Gerçek eğitim verisi (Senaryo A); test seti hiç kullanılmamıştır.
+
+Bulunan en iyi parametreler B ve C senaryolarında da kullanılmıştır.
+
+**En iyi XGBoost parametreleri:**
+
+| Parametre | Değer |
+|---|---:|
+| n_estimators | 450 |
+| learning_rate | 0.0326 |
+| max_depth | 8 |
+| min_child_weight | 4 |
+| subsample | 0.7386 |
+| colsample_bytree | 0.5003 |
+| reg_lambda | 0.1883 |
+
+### 9.4. Perceptron Öğrenme Oranı Karşılaştırması
+
+Farklı `eta0` değerleri Stratified 5-Fold Cross-Validation ile karşılaştırılmıştır.
+
+| eta0 | Ortalama CV Macro-F1 | Std |
+|---:|---:|---:|
+| 0.0001 | 0.4459 | 0.0046 |
+| 0.001 | 0.4453 | 0.0038 |
+| 0.01 | **0.4462** | **0.0030** |
+| 0.1 | 0.4454 | 0.0052 |
+| 1.0 | 0.4402 | 0.0057 |
+
+İlk dört öğrenme oranının sonuçları birbirine çok yakındır (fark standart sapma düzeyindedir); `eta0=1.0` belirgin biçimde daha kötüdür. `eta0=0.01` hem en yüksek ortalamayı hem en düşük standart sapmayı verdiği için nihai model olarak seçilmiştir.
+
+### 9.5. Model Performansları
+
+Modeller Macro-F1, Weighted-F1, ROC-AUC (OvR), `<30` sınıfı PR-AUC ve F1 metrikleriyle değerlendirilmiştir.
+
+| Model | Senaryo | Macro-F1 | Weighted-F1 | ROC-AUC | PR-AUC (<30) | F1 (<30) |
+|---|---|---:|---:|---:|---:|---:|
+| Dummy | A | 0.230 | 0.363 | 0.500 | 0.114 | 0.000 |
+| Perceptron | A | 0.440 | **0.535** | 0.649 | 0.206 | 0.218 |
+| XGBoost | A | **0.456** | 0.533 | **0.668** | **0.228** | **0.268** |
+| Perceptron | B | 0.421 | 0.512 | 0.620 | 0.173 | 0.220 |
+| XGBoost | B | 0.443 | 0.531 | 0.648 | 0.170 | 0.213 |
+| Perceptron | C | 0.420 | 0.514 | 0.621 | 0.168 | 0.200 |
+| XGBoost | C | 0.441 | 0.534 | 0.650 | 0.177 | 0.197 |
+
+Ayarsız Perceptron (`eta0=1.0`) ve varsayılan XGBoost sonuçları ayrıca değerlendirilmiş ve ayarlı modellerle karşılaştırılmıştır.
+
+| Model | Senaryo | Macro-F1 | ROC-AUC |
+|---|---|---:|---:|
+| Perceptron (ayarsız) | A | 0.427 | 0.647 |
+| XGBoost (varsayılan) | A | 0.444 | 0.663 |
+| XGBoost (varsayılan) | B | 0.441 | 0.645 |
+| XGBoost (varsayılan) | C | 0.442 | 0.648 |
+
+**Değerlendirme:**
+
+- En yüksek Macro-F1, ROC-AUC, PR-AUC ve F1 (<30) değerleri Optuna ile ayarlanmış XGBoost modelinin A senaryosunda elde edilmiştir. Ayarlama varsayılana göre küçük ama tutarlı bir iyileşme sağlamıştır (Macro-F1 0.444 → 0.456).
+- Weighted-F1'de en yüksek değer Perceptron A'dadır (0.535); XGBoost A ile fark çok küçüktür (0.533).
+- Sentetik veri (B ve C) iki modelde de Macro-F1, ROC-AUC ve PR-AUC değerlerini A senaryosunun altına çekmiştir. Tek istisna Perceptron B'nin F1 (<30) değeridir (0.220 > 0.218), fark gürültü düzeyindedir. Sentetik veri eklenmesi bu çalışmada azınlık sınıfının tahminini iyileştirmemiştir.
+- SMOTENC (B) ile CTGAN (C) arasında net bir üstünlük gözlenmemiştir; farklar küçüktür ve metriğe göre değişmektedir.
+- Sonuçlar tek bir test bölmesi ve tek `random_state` ile elde edilmiştir; çok küçük farklar anlamlı kabul edilmemelidir.
+
+### 9.6. Kaydedilen Çıktılar
+
+Modelleme aşamasına ait sonuçlar `reports/` klasörüne kaydedilmiştir.
+
+| Dosya | Açıklama |
+|---|---|
+| `model_results_all.csv` | Tüm model ve senaryo sonuçları |
+| `xgboost_best_params.json` | Optuna tarafından bulunan en iyi XGBoost parametreleri |
+| `perceptron_lr_comparison.csv` | Perceptron öğrenme oranı karşılaştırması |
+| `xgboost_optuna_trials.csv` | Optuna denemelerinin sonuçları |
+| `predictions/` | Model tahminlerini içeren Parquet dosyaları |
+| `xgboost_feature_importance.csv` | XGBoost özellik önemleri (gain) |
+
+Model tahminleri altı dosyada saklanmıştır: Perceptron ve XGBoost modellerinin A, B ve C senaryolarındaki tahminleri. Her dosyada `y_true`, `p_0`, `p_1`, `p_2`, `y_pred` sütunları vardır. Sınıf kodları: 0 = NO, 1 = >30, 2 = <30.
+
+XGBoost özellik önemi (gain) tek kolon bazında en yüksek `number_inpatient` için çıkmıştır (0.041). Nominal kolonlar one-hot kodlandığı için önem kategori sütunlarına dağılmıştır; değişken bazında toplandığında `discharge_disposition_id`, `payer_code` ve `admission_source_id` öne çıkmaktadır (çok kategorili değişkenlerin toplamı sütun sayısı nedeniyle şişebilir).
